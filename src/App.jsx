@@ -1,0 +1,26 @@
+import React, {useState} from 'react';
+import {submitEnergy, getVerificationKey} from './api.js';
+import {verifyResponse} from './signature.js';
+const names=['A','B','C','D'];
+const blank=()=>Object.fromEntries(names.map(h=>[h,{used:'',generated:''}]));
+const fmt=n=>new Intl.NumberFormat(undefined,{maximumFractionDigits:2}).format(n);
+export default function App(){
+ const [houses,setHouses]=useState(blank),[result,setResult]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const update=(h,k,v)=>setHouses(p=>({...p,[h]:{...p[h],[k]:v}}));
+ const reset=()=>{setHouses(blank());setResult(null);setError('')};
+ async function submit(e){e.preventDefault();setError('');setResult(null);
+  for(const h of names) for(const k of ['used','generated']) if(houses[h][k]===''||!Number.isFinite(Number(houses[h][k]))||Number(houses[h][k])<0){setError('Enter a valid non-negative '+k+' value for House '+h+'.');return;}
+  setBusy(true);try{const input=Object.fromEntries(names.map(h=>[h,{used:Number(houses[h].used),generated:Number(houses[h].generated)}]));const data=await submitEnergy(input);const pem=await getVerificationKey();if(!await verifyResponse(data,pem))throw Error('Response signature verification failed.');setResult(data);}catch(err){setError(err.message||'Unable to reach the API. Check the backend connection.')}finally{setBusy(false)}
+ }
+ return <main className="shell"><header><div className="brand"><b>↗</b> GRID<span>/SHARE</span></div><small>● SECURE ENERGY EXCHANGE</small></header>
+ <section className="intro"><label>COMMUNITY ENERGY · FOUR HOUSE NETWORK</label><h1>Trade power.<br/><i>Share the surplus.</i></h1><p>Enter each home’s generation and usage to see how your neighborhood balances.</p></section>
+ <form onSubmit={submit}><div className="section"><h2><small>01</small> House readings</h2><label>ALL VALUES IN KWH</label></div><div className="cards">{names.map((h,i)=><section className="house" key={h}><div className="househead"><b>⌂</b><div><strong>House {h}</strong><small>HOME 0{i+1}</small></div></div>{[['used','Electricity used'],['generated','Electricity generated']].map(([k,label])=><label className="field" key={k}>{label}<span><input type="number" min="0" step="any" placeholder="0.00" value={houses[h][k]} onChange={e=>update(h,k,e.target.value)}/><small>kWh</small></span></label>)}</section>)}</div>
+ <div className="actions"><small>ⓘ Securely encrypted and verified before results are shown.</small><div><button type="button" className="clear" onClick={reset} disabled={busy}>Clear all</button><button className="submit" disabled={busy}>{busy?'Calculating…':'Calculate balance　↗'}</button></div></div></form>
+ {error&&<div className="error" role="alert"><b>Couldn’t complete the calculation</b><span>{error}</span></div>}
+ {result&&<section className="results"><div className="section"><h2><small>02</small> Energy results & trading</h2><label>✓ SIGNATURE VERIFIED</label></div>
+  <section className="result-panel"><h3>A. House-wise energy summary</h3><div className="table-scroll"><table><thead><tr><th>House</th><th>Used</th><th>Generated</th><th>Net energy</th><th>Status</th></tr></thead><tbody>{result.houses.map(h=><tr key={h.house}><th>House {h.house}</th><td>{fmt(h.used)} kWh</td><td>{fmt(h.generated)} kWh</td><td className={h.status}>{h.net_usage>0?'+':''}{fmt(h.net_usage)} kWh</td><td><span className={'status-pill '+h.status}>{h.status==='surplus'?'Seller':h.status==='deficit'?'Buyer':'Balanced'}</span></td></tr>)}</tbody></table></div></section>
+  <section className="result-panel"><h3>B. Energy trading details</h3>{result.trading.transfers.length?<div className="trade-list">{result.trading.transfers.map((t,i)=><div className="trade" key={i}><span className="trade-house">House {t.sender}</span><span className="trade-arrow">→</span><span className="trade-house">House {t.receiver}</span><strong>{fmt(t.energy_kwh)} kWh</strong></div>)}</div>:<p className="empty-trades">No transfer is needed for these readings.</p>}<h4>Remaining after trading</h4><div className="remaining-grid">{result.trading.remaining_by_house.map(b=><div key={b.house}><b>House {b.house}</b>{b.remaining_surplus_kwh>0?<span className="surplus">{fmt(b.remaining_surplus_kwh)} kWh surplus</span>:b.remaining_deficit_kwh>0?<span className="deficit">{fmt(b.remaining_deficit_kwh)} kWh deficit</span>:<span className="balanced">Balanced</span>}</div>)}</div></section>
+  <section className="result-panel"><h3>C. Overall summary</h3><div className="summary-grid">{[['TOTAL ELECTRICITY USED',result.totals.used],['TOTAL ELECTRICITY GENERATED',result.totals.generated],['TOTAL SURPLUS',result.trading.summary.total_surplus_kwh],['TOTAL DEFICIT',result.trading.summary.total_deficit_kwh],['ENERGY MATCHED',result.trading.summary.matched_kwh],['UNMATCHED SURPLUS',result.trading.summary.unmatched_surplus_kwh],['UNMATCHED DEFICIT',result.trading.summary.unmatched_deficit_kwh]].map(([label,value])=><div key={label}><small>{label}</small><b>{fmt(value)} <i>kWh</i></b></div>)}</div></section>
+  <p className="hash">SHA-256　{result.payload_sha256}</p></section>}
+ <footer>GRID/SHARE · COMMUNITY MICROGRID <span>ENCRYPTED · INTEGRITY CHECKED · SIGNED</span></footer></main>
+}
